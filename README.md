@@ -1,6 +1,6 @@
 # Pitch for Mac
 
-[Use Pitch in a browser](https://rishinxp.github.io/pitch-web/) or [see all Mac releases](https://github.com/RishiNxp/pitch-mac/releases).
+[Use Pitch in a browser](https://pitch-app.pages.dev/) or [see all Mac releases](https://github.com/RishiNxp/pitch-mac/releases).
 
 ## Version 1.3.1 preview
 
