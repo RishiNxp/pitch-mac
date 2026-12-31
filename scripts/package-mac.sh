@@ -3,8 +3,8 @@ set -euo pipefail
 arch=${1:?Specify arm64 or x64}
 case "$arch" in arm64|x64) ;; *) exit 2 ;; esac
 mode=${2:-trusted}
-case "$mode:$arch" in trusted:*|preview:arm64) ;; *) echo "Invalid packaging mode" >&2; exit 2 ;; esac
-version=v45.4.1
+case "$mode:$arch" in trusted:*|preview:*) ;; *) echo "Invalid packaging mode" >&2; exit 2 ;; esac
+version=v45.8.3
 asset="electron-$version-darwin-$arch.zip"
 base="https://github.com/electron/electron/releases/download/$version"
 work=$(mktemp -d)
@@ -31,14 +31,24 @@ plist="$app/Contents/Info.plist"
 for key in CFBundleName CFBundleDisplayName; do /usr/libexec/PlistBuddy -c "Set :$key Pitch" "$plist"; done
 /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.rishinxp.pitch' "$plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleIconFile electron.icns' "$plist"
+app_version=$(node -p "require('./desktop/application.json').version")
+test "$app_version" = "$(node -p "require('./package.json').version")"
+if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then
+  case "$mode:$GITHUB_REF_NAME" in
+    "trusted:v$app_version"|"preview:preview-$app_version"|"preview:preview-$app_version-"*) ;;
+    *) echo "Tag does not match application version" >&2; exit 1 ;;
+  esac
+fi
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $app_version" "$plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $app_version" "$plist"
+cpu=$arch
+if [[ "$arch" == x64 ]]; then cpu=x86_64; fi
+lipo "$app/Contents/MacOS/Electron" -verify_arch "$cpu"
 if [[ "$mode" == preview ]]; then
-  test "$(uname -m)" = arm64
-  lipo "$app/Contents/MacOS/Electron" -verify_arch arm64
-  /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 1.2.0' "$plist"
-  /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 12003' "$plist"
+  test "$(uname -m)" = "$cpu"
   codesign --force --deep --sign - "$app"
   codesign --verify --deep --strict "$app"
-  ditto -c -k --keepParent "$app" Pitch-macOS-arm64.zip
+  ditto -c -k --keepParent "$app" "Pitch-macOS-$arch.zip"
   exit 0
 fi
 : "${MAC_CERT_P12_BASE64:?Configure Developer ID Application signing certificate}"

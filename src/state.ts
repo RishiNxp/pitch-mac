@@ -10,11 +10,14 @@ import type {
   SketchConstraint,
   SketchDimension,
 } from './model';
-import { calculateBeltGeometry } from './geometry';
+import { fitLength } from './fitLength';
+import { beltWinding, pitchForProfile, calculateBeltGeometry } from './geometry';
 import { sketchForBeltStage, calculateTransmissionSpeeds, gearMeshCenterDistance, hasOtherPulleyOnBeltAxle, migrateLegacyTransmission, tangentGearPosition } from './transmission';
 import type { Gear } from './transmission';
 
 export type SketchAction =
+  | {type:"SET_PULLEY_PROFILE";id:string;profile:BeltProfile}
+  | { type:"LOCK_TEETH"; id:string; teeth:number|null }
   | { type: "SET_GEAR_BORE"; id: string; value: number }
   | { type: "SET_CATALOG_SKU"; id: string; sku: string }
   | { type: 'ADD_PULLEY'; pulley: Pulley; segment?: { fromId: string; toId: string } }
@@ -208,6 +211,11 @@ function syncActiveBelt(sketch: Sketch): Sketch {
 
 function reducePresent(sketch: Sketch, action: Exclude<SketchAction, { type: 'UNDO' | 'REDO' }>): Sketch | null {
   switch (action.type) {
+    case 'LOCK_TEETH': {
+      const tr=sketch.transmission;
+      if(!tr || (action.teeth!==null && (!Number.isFinite(action.teeth)||action.teeth<=0))) return null;
+      return {...sketch,transmission:{...tr,belts:tr.belts.map(b=>b.id===action.id?{...b,lockedTeeth:action.teeth??undefined}:b)}};
+    }
     case 'SET_LABEL':
       if (sketch.transmission?.gears.some(g => g.id === action.id)) return { ...sketch, transmission: { ...sketch.transmission, gears: sketch.transmission.gears.map(g => g.id === action.id ? { ...g, name: action.label } : g) } };
       return { ...sketch, pulleys: sketch.pulleys.map(p => p.id === action.id ? { ...p, label: action.label } : p), idlers: sketch.idlers.map(p => p.id === action.id ? { ...p, label: action.label } : p) };
@@ -409,13 +417,33 @@ function reducePresent(sketch: Sketch, action: Exclude<SketchAction, { type: 'UN
         pulleys: sketch.pulleys.map((item) => item.id === action.id ? { ...item, ...action.changes } : item),
       };
     }
-    case 'UPDATE_IDLER':
+    case 'UPDATE_IDLER': {
       if (action.changes.diameterMm !== undefined && (!Number.isFinite(action.changes.diameterMm) || action.changes.diameterMm <= 0)) return sketch;
       if (action.changes.tensionSide !== undefined && action.changes.tensionSide !== 'inside' && action.changes.tensionSide !== 'outside') return sketch;
-      return {
+      const resized = {
         ...sketch,
         idlers: sketch.idlers.map((item) => item.id === action.id ? { ...item, ...action.changes } : item),
       };
+      const old = sketch.idlers.find(i => i.id === action.id);
+      const diameter = action.changes.diameterMm;
+      if (!old || diameter === undefined || diameter >= old.diameterMm) return resized;
+      const belt = sketch.transmission?.belts.find(b => b.route.includes(old.id));
+      if (!belt) return resized;
+      const baseline = sketchForBeltStage(resized, {...belt, route:removeIdlerFromRoute(sketch,belt.route,old.id)});
+      const members = belt.route.slice(0,-1);
+      const index = members.indexOf(old.id);
+      const previous = members[(index+members.length-1)%members.length];
+      const next = members[(index+1)%members.length];
+      const span = calculateBeltGeometry(baseline).segments.find(s=>s.kind==='line' && s.fromId===previous && s.toId===next);
+      const contact = calculateBeltGeometry(sketchForBeltStage(resized,belt));
+      if (span?.kind==='line') {
+        const dx=span.end.x-span.start.x, dy=span.end.y-span.start.y;
+        const offset=(dx*(old.y-span.start.y)-dy*(old.x-span.start.x))/Math.hypot(dx,dy);
+        const clearance=offset*(-beltWinding(baseline))*(old.tensionSide==='inside'?-1:1);
+        if(clearance>=diameter/2) return reducePresent(resized,{type:'UNLATCH_IDLER',id:old.id});
+      }
+      return contact.valid ? resized : reducePresent(resized,{type:'UNLATCH_IDLER',id:old.id});
+    }
     case 'FIT_BELT': {
       if (sketch.activeBeltId !== action.beltId) return sketch;
       const moved=reducePresent(sketch,{...action,type:'MOVE_OBJECT'});
@@ -564,7 +592,7 @@ function reducePresent(sketch: Sketch, action: Exclude<SketchAction, { type: 'UN
       const transmission = sketch.transmission ?? migrateLegacyTransmission(sketch);
       if (closed || !transmission.belts.some(belt => belt.id === sketch.activeBeltId)) {
         const next = Math.max(0, ...transmission.belts.map(belt => Number(belt.id.replace(/^B/, '')) || 0)) + 1;
-        const stage = reducePresent({ ...sketch, transmission }, { type: 'ADD_BELT_STAGE', id: 'B' + next });
+        const stage = reducePresent({ ...sketch, transmission }, { type: 'ADD_BELT_STAGE', id: 'B' + next, profile:sketch.pulleys.find(p=>p.id===action.objectId)?.profile });
         return stage ? { ...stage, route: [action.objectId] } : sketch;
       }
       if (route.length === 0) return { ...sketch, route: [action.objectId] };
@@ -572,7 +600,7 @@ function reducePresent(sketch: Sketch, action: Exclude<SketchAction, { type: 'UN
         return route.length >= 2 ? { ...sketch, route: [...route, action.objectId] } : sketch;
       }
       if (route.includes(action.objectId)) return sketch;
-      return { ...sketch, route: [...route, action.objectId] };
+      return { ...sketch, route: [...route, action.objectId], pulleys:sketch.pulleys.map(p=>p.id===action.objectId && !transmission.belts.some(b=>b.route.includes(p.id))?{...p,profile:sketch.profile}:p) };
     }
     case 'ADD_BELT_STAGE': {
       const transmission = sketch.transmission ?? migrateLegacyTransmission(sketch);
@@ -660,6 +688,21 @@ function reducePresent(sketch: Sketch, action: Exclude<SketchAction, { type: 'UN
       }
       return { ...sketch, drive };
     }
+    case 'SET_PULLEY_PROFILE': {
+      const tr=sketch.transmission??migrateLegacyTransmission(sketch);
+      const ids=new Set([action.id]);
+      const pulleyIds=new Set(sketch.pulleys.map(p=>p.id));
+      let count;
+      do {
+        count=ids.size;
+        for(const b of tr.belts) if(b.route.some(id=>ids.has(id)))
+          for(const id of b.route) if(pulleyIds.has(id)) ids.add(id);
+      } while(count!==ids.size);
+      const belts=tr.belts.map(b=>b.route.some(id=>ids.has(id))?{...b,profile:action.profile,catalogSku:undefined,
+        pulleyProfiles:Object.fromEntries(b.route.filter(id=>pulleyIds.has(id)).map(id=>[id,action.profile]))}:b);
+      return {...sketch,profile:belts.find(b=>b.id===sketch.activeBeltId)?.profile??sketch.profile,
+        pulleys:sketch.pulleys.map(p=>ids.has(p.id)?{...p,profile:action.profile,catalogSku:undefined}:p),transmission:{...tr,belts}};
+    }
     case 'SET_PROFILE':
     case 'SET_BELT_PROFILE': {
       if (action.type === 'SET_BELT_PROFILE' && sketch.activeBeltId === null) return sketch;
@@ -689,6 +732,32 @@ function reducePresent(sketch: Sketch, action: Exclude<SketchAction, { type: 'UN
     case 'END_DRAG':
       return sketch;
   }
+}
+
+function enforceLocks(candidate:Sketch, dragged?:string):Sketch|null {
+  let next=candidate;
+  for(const belt of candidate.transmission?.belts??[]){
+    if(belt.lockedTeeth===undefined)continue;
+    const stage=sketchForBeltStage(next,belt);
+    const teeth=calculateBeltGeometry(stage).exactTeeth;
+    if(teeth!==null && Math.abs(teeth-belt.lockedTeeth)<0.00001)continue;
+    const members=stage.pulleys.filter(p=>belt.route.includes(p.id));
+    let fitted:Sketch|null=null;
+    const move=(a:Extract<SketchAction,{type:'FIT_BELT'}>)=>reducePresent(next,{type:'MOVE_OBJECT',id:a.id,x:a.x,y:a.y});
+    for(const moving of [...members].sort((a,b)=>Number(a.id===dragged)-Number(b.id===dragged))){
+      if(moving.isOrigin)continue;
+      for(const anchor of members){
+        if(anchor===moving)continue;
+        const hit=fitLength(stage,anchor,moving,belt.lockedTeeth*pitchForProfile(belt.profile),'',move);
+        if(hit){fitted=move(hit.action);break;}
+      }
+      if(fitted)break;
+    }
+    if(!fitted)return null;
+    next=fitted;
+  }
+  return next.transmission?.belts.some(b=>b.lockedTeeth!==undefined &&
+    !(Math.abs((calculateBeltGeometry(sketchForBeltStage(next,b)).exactTeeth??NaN)-b.lockedTeeth)<0.00001)) ? null : next;
 }
 
 export function reduceSketch(state: HistoryState, action: SketchAction): HistoryState {
@@ -733,11 +802,50 @@ export function reduceSketch(state: HistoryState, action: SketchAction): History
   }
 
   if (action.type === 'END_DRAG') {
-    return finishActiveEdit(state.activeEdit ? { ...state, present: snapDraggedGear(state.present, state.activeEdit.id) } : state);
+    return finishActiveEdit(state.activeEdit ? { ...state, present: enforceLocks(snapDraggedGear(state.present, state.activeEdit.id)) ?? state.present } : state);
   }
 
   let present = reducePresent(state.present, action);
   if (present && (present.transmission || action.type === 'ROUTE_CLICK' || action.type === 'CLEAR_ROUTE' || action.type === 'SET_PROFILE' || action.type === 'SET_BELT_PROFILE')) present = syncActiveBelt(present);
+  if (present && action.type === 'MOVE_OBJECT' && state.activeEdit?.id === action.id) {
+    const idler = present.idlers.find(item => item.id === action.id);
+    for (const belt of present.transmission?.belts ?? []) {
+      if (!belt.route.includes(action.id) || belt.route.length < 3 || belt.route[0] !== belt.route.at(-1)) continue;
+      const geometry = calculateBeltGeometry(sketchForBeltStage(present, belt));
+      if (geometry.valid && (!idler || !geometry.idlerContributions.some(c => c.idlerId === idler.id && c.lengthMm <= 1e-6))) continue;
+      const route = removeIdlerFromRoute(present, belt.route, action.id);
+      if (!route.length || !calculateBeltGeometry(sketchForBeltStage(present, {...belt, route})).valid) {
+        // An essential pulley cannot leave a two-pulley loop. Keep the last valid drag position.
+        const before = state.present.transmission?.belts.find(b => b.id === belt.id);
+        if (before && calculateBeltGeometry(sketchForBeltStage(state.present, before)).valid) return state;
+        continue;
+      }
+      if (idler) {
+        present = reducePresent(present, {type:'UNLATCH_IDLER', id:idler.id})!;
+      } else {
+        const tr: NonNullable<Sketch['transmission']> = present.transmission!;
+        const profiles = {...belt.pulleyProfiles};
+        delete profiles[action.id];
+        present = {...present, transmission:{...tr, belts:tr.belts.map(b => b.id === belt.id ? {...b, route, pulleyProfiles:profiles} : b)},
+          ...(present.activeBeltId === belt.id ? {route} : {})};
+      }
+    }
+  }
+  if(present && action.type!=='LOAD_SKETCH'){
+    const candidate=present;
+    present=enforceLocks(candidate,action.type==='MOVE_OBJECT'?action.id:undefined);
+    if(!present && action.type==='LOCK_TEETH' && action.teeth!==null){
+      // Keep every dimension that can coexist with the new target.
+      let keep:SketchDimension[]=[];
+      present=enforceLocks({...candidate,dimensions:keep});
+      if(present) for(const dim of candidate.dimensions){
+        const retained=candidate.dimensions.filter(d=>keep.includes(d)||d===dim);
+        const attempt=enforceLocks({...candidate,dimensions:retained});
+        if(attempt){keep=retained;present=attempt;}
+      }
+    }
+    if(!present)return {...state,notice:'Cannot maintain the locked belt tooth count with this edit. Unlock the belt or change the constraints.'};
+  }
   if (present === null) return { ...state, notice: 'That edit conflicts with existing dimensions or constraints.' };
   if (state.activeEdit && (action.type === 'LATCH_IDLER' || action.type === 'LATCH_PULLEY' || action.type === 'UNLATCH_IDLER') && state.activeEdit.id === action.id) {
     return finishActiveEdit({ ...state, present });
@@ -746,5 +854,5 @@ export function reduceSketch(state: HistoryState, action: SketchAction): History
   if (state.activeEdit && action.type === 'MOVE_OBJECT' && state.activeEdit.id === action.id) {
     return { ...state, present };
   }
-  return { ...recordChange(finishActiveEdit(state), present), notice: null };
+  return { ...recordChange(finishActiveEdit(state), present), notice: action.type==="LOCK_TEETH" && present.dimensions.length<state.present.dimensions.length ? "Removed conflicting dimensions to lock the belt. Undo restores them." : null };
 }

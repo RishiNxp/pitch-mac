@@ -165,4 +165,3 @@ export default function ChromeSculpture() {
   },[]);
   return <div className="chrome-traveler" aria-hidden="true"><canvas ref={ref}/><img src="./pitch-logo.png" alt=""/></div>;
 }
-

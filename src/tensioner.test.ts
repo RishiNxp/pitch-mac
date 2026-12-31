@@ -79,3 +79,31 @@ describe('tensioner creation', () => {
     expect(calculateBeltGeometry(sketch).valid).toBe(true);
   });
 });
+
+it('keeps the belt intact when a smaller tensioner loses contact',()=>{
+  const original=createDemoSketch();
+  const span=calculateBeltGeometry(original).segments.find(s=>s.kind==='line') as LineSegment;
+  const attached=insert(original,span);
+  const history={present:attached,past:[],future:[],activeEdit:null};
+  const resize=(diameterMm:number)=>reduceSketch(history,{type:'UPDATE_IDLER',id:'T1',changes:{diameterMm}});
+  expect(resize(attached.idlers[0]!.diameterMm-0.1).present.route).toContain('T1');
+  const smaller=resize(1);
+  expect(smaller.present.idlers[0]).toMatchObject({diameterMm:1,locked:false,beltId:null});
+  expect(smaller.present.transmission!.belts[0]).toMatchObject({id:'B1',route:original.route});
+  expect(calculateBeltGeometry(smaller.present).lengthMm).toBeCloseTo(calculateBeltGeometry(original).lengthMm!,8);
+  expect(reduceSketch(smaller,{type:'UNDO'}).present).toEqual(attached);
+});
+
+it('restores the valid pulley loop during the drag, before releasing the tensioner',()=>{
+  const original=createDemoSketch();
+  const span=calculateBeltGeometry(original).segments.find(s=>s.kind==='line') as LineSegment;
+  const attached=insert(original,span);
+  const drag=reduceSketch({present:attached,past:[],future:[],activeEdit:null},{type:'BEGIN_DRAG',id:'T1'});
+  // Overlap the first pulley so the old tensioned path cannot be drawn.
+  const moved=reduceSketch(drag,{type:'MOVE_OBJECT',id:'T1',x:0,y:0});
+  expect(moved.activeEdit?.id).toBe('T1');
+  expect(moved.present.route).toEqual(original.route);
+  expect(calculateBeltGeometry(moved.present).valid).toBe(true);
+  expect(moved.present.idlers[0]).toMatchObject({beltId:null,locked:false});
+  expect(reduceSketch(moved,{type:'UNDO'}).present).toEqual(attached);
+});

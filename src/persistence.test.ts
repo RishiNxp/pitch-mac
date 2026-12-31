@@ -15,6 +15,19 @@ function memoryStorage(): Storage {
 }
 
 describe('sketch persistence', () => {
+  it('preserves a fractional belt lock across desktop and browser files', () => {
+    const sketch = createDemoSketch();
+    sketch.transmission!.belts[0]!.lockedTeeth = 120.25;
+    const saved = JSON.stringify({ version: 1, sketch });
+    expect(parseSketchJson(saved).transmission!.belts[0]!.lockedTeeth).toBe(120.25);
+  });
+
+  it.each(['120', 0, -1, null, {}])('rejects an unusable belt lock %j before it reaches the inspector', value => {
+    const sketch = createDemoSketch();
+    Object.assign(sketch.transmission!.belts[0]!, { lockedTeeth: value });
+    expect(() => parseSketchJson(JSON.stringify({ version: 1, sketch }))).toThrow(/locked tooth count/i);
+  });
+
   it('sketchPersistenceRoundTrips', () => {
     const storage = memoryStorage();
     const sketch = createDemoSketch();

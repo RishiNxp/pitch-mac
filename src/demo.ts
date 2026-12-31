@@ -14,7 +14,7 @@ export function createEmptySketch(): Sketch {
     toleranceTeeth: 0.2,
     availableBeltTeeth: [],
     drive: { driverId: null, outputId: null, driverRpm: null },
-    view: { centerX: 0, centerY: 0, zoom: 1 },
+    view: { centerX: 0, centerY: 0, zoom: 2.5 },
   };
 }
 

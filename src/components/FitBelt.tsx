@@ -1,31 +1,29 @@
-import {useState} from 'react';
-import catalog from '../orderCatalog.json';
-import {calculateBeltGeometry, pitchDiameter, pitchForProfile} from '../geometry';
-import {openBeltCenter} from '../engineering';
-import {reduceSketch, type SketchAction} from '../state';
-import type {Sketch} from '../model';
+import {useId, useState} from 'react';
+import type {Sketch,BeltGeometryResult} from '../model';
+import type {SketchAction} from '../state';
 
-export default function FitBelt({sketch,onAction}:{sketch:Sketch;onAction:(a:SketchAction)=>void}) {
-  const [sku,choose]=useState('');
-  const [locked,lock]=useState('');
-  const items=sketch.route.slice(0,-1).map(id=>sketch.pulleys.find(p=>p.id===id));
-  if (!sketch.activeBeltId || items.length!==2 || sketch.route[0]!==sketch.route.at(-1) || !items[0] || !items[1]) return null;
-  const [a,b]=[items[0],items[1]];
-  const fixed=a.isOrigin?a:b.isOrigin?b:locked===b.id?b:a;
-  const moving=fixed===a?b:a;
-  const options=catalog.filter(p=>p.kind==='Belt' && p.spec===sketch.profile && p.available && p.stock!=='Sold out');
-  const belt=options.find(p=>p.sku===sku);
-  const distance=Math.hypot(moving.x-fixed.x,moving.y-fixed.y);
-  const center=belt && openBeltCenter(pitchDiameter(sketch.profile,a.toothCount)/2,pitchDiameter(sketch.profile,b.toothCount)/2,belt.teeth*pitchForProfile(sketch.profile));
-  const action:SketchAction|null=center && distance ? {type:'FIT_BELT',id:moving.id,x:fixed.x+(moving.x-fixed.x)*center/distance,y:fixed.y+(moving.y-fixed.y)*center/distance,beltId:sketch.activeBeltId,sku}:null;
-  const preview=action && reduceSketch({present:sketch,past:[],future:[],activeEdit:null},action).present;
-  const anchor=preview?.pulleys.find(p=>p.id===fixed.id);
-  const length=preview && calculateBeltGeometry(preview).lengthMm;
-  const feasible=anchor && Math.hypot(anchor.x-fixed.x,anchor.y-fixed.y)<1e-6 && length && belt && Math.abs(length-belt.teeth*pitchForProfile(sketch.profile))<1e-5;
-  return <details><summary>Fit a catalog belt</summary>
-    <label className="drive-field">Fixed axle<select value={fixed.id} disabled={a.isOrigin||b.isOrigin} onChange={e=>lock(e.target.value)}>{[a,b].map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
-    <label className="drive-field">Catalog belt<select value={belt?.sku??''} onChange={e=>choose(e.target.value)}><option value="">Choose a belt</option>{options.map(p=><option key={p.sku} value={p.sku}>{p.teeth}T · {p.vendor} · {p.sku}</option>)}</select></label>
-    {belt && <p>{feasible && center ? moving.label+' moves '+Math.abs(center-distance).toFixed(2)+' mm '+(center>=distance?'away from ':'toward ')+fixed.label+'.' : 'This belt cannot fit with the current axle positions and constraints.'}</p>}
-    <button className="topbar-action" disabled={!action||!feasible} onClick={()=>action&&onAction(action)}>Apply fit</button>
-  </details>;
+export default function FitBelt({sketch,geometry,onAction}:{geometry:BeltGeometryResult;sketch:Sketch;onAction:(action:SketchAction)=>void}) {
+  const [draft,edit]=useState<string|null>(null);
+  const fieldId = useId();
+  const [tolerance,setTolerance]=useState<string|null>(null);
+  const belt=sketch.transmission?.belts.find(b=>b.id===sketch.activeBeltId);
+  if(!belt)return null;
+  const locked=belt.lockedTeeth!==undefined;
+  const measured=belt.lockedTeeth??geometry.exactTeeth;
+  const lock=()=>{
+    const teeth=draft===null?measured:Number(draft);
+    if(teeth!==null)onAction({type:'LOCK_TEETH',id:belt.id,teeth});
+    edit(null);
+  };
+  return <section className={'belt-lock-card '+(geometry.passesTolerance?'within':'outside')}>
+    <header><label htmlFor={fieldId}>Belt teeth</label><span>{belt.id}</span></header>
+    <div className="belt-lock-row"><input id={fieldId} aria-label="Belt tooth count" inputMode="decimal"
+      style={{width:Math.min(10,(draft??measured?.toFixed(3)??"—").length)+0.25+"ch"}} placeholder="—" value={draft??measured?.toFixed(3)??''} onFocus={e=>e.currentTarget.select()}
+      onChange={e=>edit(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();lock();e.currentTarget.blur();}if(e.key==='Escape'){edit(null);e.stopPropagation();e.currentTarget.blur();}}}/>
+      <span aria-hidden="true">T</span></div>
+    <footer><label className="belt-tolerance">Tooth tolerance <span>± <input aria-label="Tooth tolerance" inputMode="decimal" value={tolerance??sketch.toleranceTeeth}
+      onChange={e=>setTolerance(e.target.value)} onBlur={()=>{if(tolerance?.trim() && Number.isFinite(+tolerance)&&+tolerance>=0)onAction({type:'SET_TOLERANCE',value:+tolerance});setTolerance(null);}}
+      onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/></span></label>
+    <button type="button" onClick={()=>locked&&draft===null?onAction({type:'LOCK_TEETH',id:belt.id,teeth:null}):lock()}>{locked&&draft===null?'Unlock':'Lock'}</button></footer>
+  </section>;
 }

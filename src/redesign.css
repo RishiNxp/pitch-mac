@@ -627,4 +627,45 @@ button.brand { border:0; background:transparent; text-align:left; cursor:pointer
   .toolbar .primary-tools .tool-label,
   .toolbar > .tool-button .tool-label { display: none; }
   .toolbar-group.primary-tools { flex: 0 1 auto; flex-wrap: wrap; }
+}.inspector-panel { overflow: hidden; } .inspector-panel > .pinned-belt-teeth { flex: none; } .inspector-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.save-warning { padding: 6px 16px; background: #ffdf99; color: #392706; font-size: 14px; }
+.belt-lock-card {
+  --readout-line:#664149; --readout-fill:#292023; --readout-accent:#f3a1ad;
+  flex:none; margin:14px 14px 8px; padding:13px 15px 10px;
+  color:var(--text); background:var(--readout-fill); border:1px solid var(--readout-line); border-radius:8px;
 }
+.belt-lock-card.within { --readout-line:#38564b; --readout-fill:#1c2923; --readout-accent:#9dd3b6; }
+.belt-lock-card header,.belt-lock-card footer {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.belt-lock-card header label {font-size:14px;font-weight:600}
+.belt-lock-card header span {color:var(--readout-accent);font-size:12px}
+.belt-lock-row {display:flex;align-items:baseline;gap:4px;margin:4px 0 11px}
+.belt-lock-row input {max-width:calc(100% - 22px);min-width:1ch;padding:0;border:0;background:transparent;color:inherit;font:600 clamp(38px,4vw,52px)/1.1 "IBM Plex Sans",sans-serif;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+.belt-lock-row span {font-size:18px;font-weight:500;color:var(--readout-accent)}
+.belt-lock-card footer {border-top:1px solid var(--readout-line);padding-top:8px}
+.belt-tolerance {display:flex;align-items:center;gap:7px;font-size:12px}
+.belt-lock-card button,.belt-tolerance span {display:inline-flex;gap:3px;align-items:center;border:1px solid var(--readout-line);border-radius:4px;padding:3px 6px;background:transparent;color:inherit;font:inherit;font-size:12px}
+.belt-tolerance input {width:4ch;padding:0;border:0;color:inherit;background:transparent;font:inherit}
+.belt-lock-card :is(input,button):focus-visible {outline:2px solid var(--readout-accent);outline-offset:2px}
+[data-theme=light] .belt-lock-card {--readout-fill:#faedef;--readout-line:#d3acb4;--readout-accent:#8b3445}
+[data-theme=light] .belt-lock-card.within {--readout-fill:#eaf4ee;--readout-line:#a5c5b2;--readout-accent:#32684a}
+.pitch-help {width:min(560px,90vw);max-height:80vh;overflow:auto;padding:26px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);font-family:inherit}
+.pitch-help::backdrop {background:#090a0cc9}
+.pitch-help header,.practice-guide {display:flex;align-items:center;gap:12px}
+.pitch-help header img {width:30px}.pitch-help header button {margin-left:auto}
+.pitch-help h1 {margin:20px 0 8px;font-size:30px}.pitch-help p,.pitch-help li,.practice-guide p {line-height:1.55}
+.pitch-help button,.practice-guide button,.pitch-help input {background:var(--panel-raised);color:inherit;border:1px solid var(--line);border-radius:5px;padding:7px 10px;font:inherit}
+.pitch-help input {display:block;width:100%;margin:16px 0}.pitch-help details {border-top:1px solid var(--line);padding:10px 0}.pitch-help summary {cursor:pointer}
+.practice-guide {flex:none;justify-content:space-between;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);max-height:33vh;overflow:auto}.practice-guide h2 {font-size:16px;margin:2px 0}.practice-guide p {font-size:13px;margin:0;max-width:74ch}.practice-guide>div:last-child {display:flex;flex-wrap:wrap;gap:5px}.practice-guide button:disabled {opacity:.45}.pitch-help .guide-action,.practice-guide .guide-action {background:#942f40;color:white}
+.practice-light{position:fixed;z-index:36;pointer-events:none;border:2px solid #ff6c77;border-radius:9px;box-shadow:0 0 0 1px #280e16,0 0 18px #ff526b55,0 0 0 200vmax rgb(7 9 13 / 32%);transition:left .68s cubic-bezier(.22,.8,.2,1),top .68s cubic-bezier(.22,.8,.2,1),width .62s,height .62s,border-radius .62s}
+.practice-light.round{border-radius:50%}.practice-light.round i{position:absolute;inset:5px;border:1px solid #ffa7ae;border-radius:50%;animation:practice-beacon 2.2s ease-out 2}
+.practice-guide{position:relative;z-index:37;border-left:3px solid #f65a69}.practice-guide small{font-weight:650;letter-spacing:.06em}.practice-guide p strong{color:var(--text);margin-right:.35em}.practice-guide kbd{border:1px solid currentColor;border-bottom-width:2px;border-radius:4px;padding:0 4px}.practice-instruction{animation:practice-arrive .46s ease-out}
+body:has(dialog[open]) .practice-light{visibility:hidden}
+@keyframes practice-beacon{from{transform:scale(.78);opacity:1}to{transform:scale(1.4);opacity:0}}
+@keyframes practice-arrive{from{transform:translateY(4px);opacity:.4}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.practice-light,.practice-light.round i,.practice-instruction{animation:none;transition:none}}
+
+.practice-transcript{display:inline-block;width:1px;height:1px;overflow:hidden;position:absolute;clip-path:inset(50%)}
+.practice-light.tracking{transition:none}
+.practice-light:not(.round)>i{position:absolute;inset:-2px;border:2px solid #ff929d;border-radius:inherit;animation:tool-invite 2s ease-out infinite}
+@keyframes tool-invite{0%{opacity:.9;transform:scale(1)}85%,100%{opacity:0;transform:scale(1.14,1.27)}}
+@media(prefers-reduced-motion:reduce){.practice-light:not(.round)>i{animation:none}}

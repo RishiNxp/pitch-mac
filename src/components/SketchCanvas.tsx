@@ -113,13 +113,13 @@ function pulleyStack(sketch: Sketch, id: string) {
 }
 
 function idlerBeltId(sketch: Sketch, idler: Sketch['idlers'][number]): string | null {
-  if (idler.beltId !== undefined) return idler.beltId;
+  if (idler.beltId) return idler.beltId;
   return sketch.transmission?.belts.find(belt => belt.route.includes(idler.id))?.id
     ?? (sketch.route.includes(idler.id) ? sketch.activeBeltId ?? null : null);
 }
 
 function idlerIsLocked(sketch: Sketch, idler: Sketch['idlers'][number]): boolean {
-  return idler.locked ?? idlerBeltId(sketch, idler) !== null;
+  return idlerBeltId(sketch, idler) !== null;
 }
 
 function gridSpacing(zoom: number): number {
@@ -975,7 +975,10 @@ export default function SketchCanvas(props: SketchCanvasProps) {
             event.stopPropagation();
             if (event.key === 'Escape') { setEditingDimensionId(null); onSelect(null); }
             if (event.key === 'Enter') {
-              const value = dimensionDraft.trim() ? Number(dimensionDraft) : Number.NaN;
+              event.preventDefault();
+              const raw = event.currentTarget.value.trim().replace(/\s*mm$/i,'').replace(/−/g,'-');
+              const value = raw ? Number(raw) : Number.NaN;
+              if (!Number.isFinite(value) || (dimension.kind === 'aligned' && value < 0)) { onNotice('Enter a valid dimension in millimeters.'); return; }
               if (Number.isFinite(value) && (dimension.kind !== 'aligned' || value >= 0)) onCommitDimension(dimension.id, value);
               setEditingDimensionId(null);
             }
@@ -1020,6 +1023,7 @@ export default function SketchCanvas(props: SketchCanvasProps) {
   return (
     <div className="sketch-frame" ref={frameRef}>
       <svg
+        data-guide-menu={contextIdlerId ?? contextPulleyId ?? undefined} data-guide-dimension={placement ? "place" : pairStart ?? undefined}
         aria-label="Belt pulley sketch workspace"
         className={`sketch-svg sketch-tool-${tool}`}
         ref={svgRef}
@@ -1243,7 +1247,7 @@ export default function SketchCanvas(props: SketchCanvasProps) {
           </g>;
         })}
         {sketch.dimensions.map((dimension) => renderDimension(dimension))}
-        {snapSpan && (()=>{const a=worldToScreen(snapSpan.start,cameraRef.current,size),b=worldToScreen(snapSpan.end,cameraRef.current,size);return <line className="snap-glow" x1={a.x} y1={a.y} x2={b.x} y2={b.y} pointerEvents="none"/>})()}
+        {snapSpan && drag?.kind === 'drag' && drag.started && !drag.lockedBeltId && !sketch.transmission?.belts.some(b=>b.route.includes(drag.id)) && (()=>{const a=worldToScreen(snapSpan.start,cameraRef.current,size),b=worldToScreen(snapSpan.end,cameraRef.current,size);return <line className="snap-glow" x1={a.x} y1={a.y} x2={b.x} y2={b.y} pointerEvents="none"/>})()}
         {screenObjects.map(object=>{
           const rpm=props.motion[object.id];
           if (!rpm) return null;
@@ -1294,7 +1298,7 @@ export default function SketchCanvas(props: SketchCanvasProps) {
             {(sketch.transmission?.belts ?? []).map((belt, index) => <option key={belt.id} value={belt.id} disabled={hasOtherPulleyOnBeltAxle(sketch, contextPulley.id, belt.id)}>Belt {index + 1} · {belt.profile}</option>)}
           </select>
         </label>
-        {!isStacked(contextPulley.id) && <><button className="pulley-context-action" onClick={() => { onAddGear(contextPulley.id); setContextPulleyId(null); }}>Add gear to this axle</button>
+        {!isStacked(contextPulley.id) && <><button data-guide="axle-gear" className="pulley-context-action" onClick={() => { onAddGear(contextPulley.id); setContextPulleyId(null); }}>Add gear to this axle</button>
         <button className="pulley-context-action" type="button" onClick={() => {
           onAddCoaxialPulley(contextPulley.id);
           setContextPulleyId(null);

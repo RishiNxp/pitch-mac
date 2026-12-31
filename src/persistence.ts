@@ -133,6 +133,9 @@ function requireDesign(value: unknown): Sketch {
     if (!isObject(belt) || typeof belt.id !== 'string' || !belt.id || beltIds.has(belt.id)
       || !profiles.has(belt.profile) || !Array.isArray(belt.route) || !isObject(belt.toothCounts)) throw new Error('Transmission belt stage is invalid.');
     beltIds.add(belt.id);
+    if (belt.lockedTeeth !== undefined && (!isFiniteNumber(belt.lockedTeeth) || belt.lockedTeeth <= 0)) {
+      throw new Error(`Belt ${belt.id} has an invalid locked tooth count.`);
+    }
     if (belt.route.some(id => typeof id !== 'string' || !objectIds.has(id))) throw new Error(`Belt ${belt.id} refers to a missing component.`);
     if (Object.values(belt.toothCounts).some(teeth => !Number.isInteger(teeth) || (teeth as number) <= 0)) throw new Error(`Belt ${belt.id} has invalid tooth counts.`);
     if (belt.pulleyProfiles !== undefined && (!isObject(belt.pulleyProfiles) || Object.entries(belt.pulleyProfiles).some(([id, profile]) => !belt.route.includes(id) || !profiles.has(profile as BeltProfile)))) throw new Error(`Belt ${belt.id} has invalid pulley profiles.`);

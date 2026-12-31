@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Sketch } from '../model';
 import type { SketchAction } from '../state';
-import { hasOtherPulleyOnBeltAxle } from '../transmission';
+
 import Icon from './Icon';
 
 export function NumberField({ label, value, unit, disabled, step = '0.01', min, onChange }: {
@@ -36,11 +36,10 @@ export function NumberField({ label, value, unit, disabled, step = '0.01', min, 
   </label>;
 }
 
-type PropertiesPanelProps = { sketch: Sketch; selectedId: string | null; onAction: (action: SketchAction) => void; onDelete: (id: string) => void; onSelect: (id: string) => void; onStartAxleStage: (id: string) => void; onAddCoaxialPulley: (id: string) => void };
+type PropertiesPanelProps = { sketch: Sketch; selectedId: string | null; onAction: (action: SketchAction) => void; onDelete: (id: string) => void; onSelect: (id: string) => void; onAddCoaxialPulley: (id: string) => void };
 
-export default function PropertiesPanel({ sketch, selectedId, onAction, onDelete, onSelect, onStartAxleStage, onAddCoaxialPulley }: PropertiesPanelProps) {
+export default function PropertiesPanel({ sketch, selectedId, onAction, onDelete, onSelect, onAddCoaxialPulley }: PropertiesPanelProps) {
   const pulley = sketch.pulleys.find((item) => item.id === selectedId);
-  const pulleyBeltId = pulley ? sketch.transmission?.belts.find(belt => belt.route.includes(pulley.id))?.id ?? '' : '';
   const idler = sketch.idlers.find((item) => item.id === selectedId);
   const idlerBelt = idler
     ? sketch.transmission?.belts.find(belt => belt.id === idler.beltId || belt.route.includes(idler.id))
@@ -65,14 +64,8 @@ export default function PropertiesPanel({ sketch, selectedId, onAction, onDelete
         <div><b>{pulley.isOrigin ? 'Fixed origin' : (pulley.id === sketch.drive?.driverId ? 'Driver pulley' : 'Toothed pulley')}</b><small>{pulley.id === sketch.drive?.driverId ? 'Driver · ' : ''}{pulley.id}</small></div>
       </div>
       <label className="property-field"><span>Name</span><input aria-label="Pulley name" value={pulley.label} onChange={e => onAction({ type: 'SET_LABEL', id: pulley.id, label: e.target.value })} /></label>
-      <label className="property-field"><span>Belt membership</span><select aria-label="Pulley belt membership" value={pulleyBeltId}
-        onChange={event => onAction({ type: 'SET_PULLEY_BELT', id: pulley.id, beltId: event.target.value || null })}>
-        <option value="">No belt</option>
-        {(sketch.transmission?.belts ?? []).map((belt, index) => <option key={belt.id} value={belt.id} disabled={hasOtherPulleyOnBeltAxle(sketch, pulley.id, belt.id)}>Belt {index + 1} · {belt.profile}</option>)}
-      </select></label>
-      {sketch.route.includes(pulley.id) && <label className="property-field"><span>Active belt profile</span><select aria-label="Active belt profile" value={sketch.profile} onChange={event => onAction({ type: 'SET_BELT_PROFILE', profile: event.target.value as Sketch['profile'] })}><option>GT2</option><option>GT2 3mm</option><option>GT3</option><option>HTD 5M</option></select></label>}
+      <label className="property-field"><span>Pulley profile</span><select value={pulley.profile} onChange={e=>onAction({type:'SET_PULLEY_PROFILE',id:pulley.id,profile:e.target.value as Sketch['profile']})}>{['GT2','GT2 3mm','GT3','HTD 5M'].map(profile=><option key={profile}>{profile}</option>)}</select></label>
       <button className="inspector-action" type="button" onClick={() => onAddCoaxialPulley(pulley.id)}><Icon name="plus" size={15} />Add pulley to this axle</button>
-      <button className="inspector-action" type="button" onClick={() => onStartAxleStage(pulley.id)}><Icon name="belt" size={15} />Start a belt from this axle</button>
       <button className="inspector-action" type="button" onClick={() => {
         const next = Math.max(0, ...(sketch.transmission?.gears ?? []).map(item => Number(item.id.replace(/^\D+/, '')) || 0)) + 1;
         const axleId = sketch.transmission?.axles.find(axle => axle.componentIds.includes(pulley.id))?.id ?? `AX-${pulley.id}`;
@@ -117,31 +110,28 @@ export default function PropertiesPanel({ sketch, selectedId, onAction, onDelete
       <p>Drag this gear near another gear and release to mesh their pitch circles.</p>
     </div>}
     {stack.length > 0 && <div className="axle-stack" aria-label="Axle stack"><b>On this axle</b>{stack.map(member => {
-      const beltId = sketch.transmission?.belts.find(belt => belt.route.includes(member.id))?.id ?? '';
       return <div className="axle-stack-member" key={member.id}>
         <button type="button" className="topbar-action" aria-pressed={member.id === selectedId} aria-label={`Select ${member.kind.toLowerCase()} ${member.name} ${member.id}`} onClick={() => onSelect(member.id)}>
           <span className="axle-stack-name">{member.name}</span><small>{member.kind} · {member.id}</small>
         </button>
-        {member.kind === 'Pulley' && <select aria-label={`Belt for ${member.name}`} value={beltId}
-          onChange={event => onAction({ type: 'SET_PULLEY_BELT', id: member.id, beltId: event.target.value || null })}>
-          <option value="">No belt</option>
-          {(sketch.transmission?.belts ?? []).map((belt, index) => <option key={belt.id} value={belt.id} disabled={hasOtherPulleyOnBeltAxle(sketch, member.id, belt.id)}>Belt {index + 1} · {belt.profile}</option>)}
-        </select>}
+
       </div>;
     })}</div>}
     {dimension && <>
       <div className="selection-heading"><span className="selection-marker dimension-marker"><Icon name="ruler" size={17} /></span><div><b>{dimension.id}</b><small>{dimension.kind} dimension</small></div></div>
-      <div className="property-note">Double-click the canvas value to edit.</div>
+      <NumberField label="Dimension" unit="mm" value={dimension.valueMm} min={dimension.kind==='aligned'?0:undefined} onChange={valueMm=>onAction({type:'SET_DIMENSION_VALUE',id:dimension.id,valueMm})}/>
       <button className="danger-button" type="button" onClick={() => onAction({ type: 'REMOVE_DIMENSION', id: dimension.id })}>Remove dimension</button>
     </>}
     {constraint && <>
       <div className="selection-heading"><span className="selection-marker constraint-marker">{constraint.kind === 'horizontal' ? 'H' : 'V'}</span><div><b>{constraint.kind} constraint</b><small>{constraint.firstId} · {constraint.secondId}</small></div></div>
       <button className="danger-button" type="button" onClick={() => onAction({ type: 'REMOVE_CONSTRAINT', id: constraint.id })}>Remove constraint</button>
     </>}
+    {selectedId === 'BELT' && <div className="belt-members">{[...new Set(sketch.route)].map(id=>{const member=sketch.pulleys.find(p=>p.id===id)??sketch.idlers.find(i=>i.id===id);return member && <button key={id} className="topbar-action" onClick={()=>onSelect(id)}>{member.label}</button>})}</div>}
     {selectedId === 'BELT' && <div><h3>Belt components</h3>{Array.from(new Set(sketch.route)).map(id => {
       const part = [...sketch.pulleys, ...sketch.idlers].find(item => item.id === id);
       return part && <button className="inspector-action" key={id} onClick={() => onSelect(id)}>{part.label} · {'toothCount' in part ? part.toothCount + 'T pulley' : 'Tensioner'}</button>;
     })}</div>}
+    {selectedId === 'BELT' && <div className="belt-members">{[...new Set(sketch.route)].map(id=>{const member=sketch.pulleys.find(p=>p.id===id)??sketch.idlers.find(i=>i.id===id);return member && <button key={id} className="topbar-action" onClick={()=>onSelect(id)}>{member.label}</button>})}</div>}
     {selectedId === 'BELT' && <div className="selection-heading"><b>Belt route</b><button className="danger-button" type="button" onClick={() => onDelete('BELT')}>Delete belt <kbd>Del</kbd></button></div>}
     {!pulley && !idler && !gear && !dimension && !constraint && selectedId !== 'BELT' && <div className="empty-properties">
       <b>Nothing selected</b><p>Select a pulley, tensioner, gear, or dimension on the canvas to edit its properties.</p>

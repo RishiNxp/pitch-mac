@@ -10,3 +10,5 @@ artifacts/
 
 .codex/
 .agents/
+Pitch-macOS-*.zip
+SHA256SUMS.txt

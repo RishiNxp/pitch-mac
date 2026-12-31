@@ -7,12 +7,12 @@ permissions:
   contents: read
 jobs:
   package:
-    runs-on: macos-15
+    runs-on: macos-26
     strategy:
       matrix:
         arch: [arm64, x64]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check signing credentials
         env:
           CERT: ${{ secrets.MAC_CERT_P12_BASE64 }}
@@ -24,9 +24,9 @@ jobs:
           for field in CERT PASS KEY KEY_ID ISSUER; do
             if [[ -z "${!field}" ]]; then echo "::error::Missing Apple signing or notarization secret ($field)"; exit 1; fi
           done
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
       - run: npm ci && npm test && npm run build
       - name: Sign, notarize, staple and assess
         env:
@@ -36,7 +36,7 @@ jobs:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: bash scripts/package-mac.sh ${{ matrix.arch }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Pitch-macOS-${{ matrix.arch }}
           path: Pitch-macOS-*.zip
@@ -47,7 +47,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: packages
           merge-multiple: true

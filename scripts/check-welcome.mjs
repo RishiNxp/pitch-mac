@@ -1,6 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
 
-async function hasWelcomePage() {
+async function hasEditor() {
   const response = await fetch('http://127.0.0.1:19392/json/list');
   const page = (await response.json()).find(tab => tab.url.startsWith('belt-pulley://app/'));
   if (!page) return false;
@@ -10,7 +10,13 @@ async function hasWelcomePage() {
       const timeout = setTimeout(() => reject(new Error('Renderer did not respond')), 3000);
       socket.onopen = () => socket.send(JSON.stringify({
         id: 1, method: 'Runtime.evaluate',
-        params: { expression: "Boolean(document.querySelector('.welcome-primary'))", returnByValue: true }
+        params: { expression: `(() => {
+            if (document.querySelector('.app-shell:not([inert]) .sketch-svg')) return true;
+            const skip = document.querySelector('.pitch-help [aria-label=\"Close help\"]');
+            if (skip) skip.click();
+            else document.querySelector('.welcome-shell:not([inert]) .welcome-primary')?.click();
+            return false;
+          })()`, returnByValue: true }
       }));
       socket.onmessage = event => {
         const message = JSON.parse(event.data);
@@ -24,7 +30,7 @@ async function hasWelcomePage() {
 }
 
 for (let attempt = 0; attempt < 40; attempt++) {
-  if (await hasWelcomePage().catch(() => false)) process.exit(0);
+  if (await hasEditor().catch(() => false)) process.exit(0);
   await wait(500);
 }
-throw new Error('The extracted Apple Silicon app did not display the Pitch welcome screen.');
+throw new Error('The extracted Mac app did not open the Pitch editor.');
